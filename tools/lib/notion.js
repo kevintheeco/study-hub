@@ -24,9 +24,12 @@ function post(pathname, body) {
         'Accept': 'application/json',
       },
     }, res => {
-      let d = '';
-      res.on('data', c => d += c);
+      // ★ 조각을 문자열로 바로 이어붙이면 한글이 두 조각에 걸칠 때 깨진다.
+      //    반드시 Buffer 로 모은 뒤 한 번에 UTF-8 로 푼다.
+      const chunks = [];
+      res.on('data', c => chunks.push(c));
       res.on('end', () => {
+        const d = Buffer.concat(chunks).toString('utf8');
         if (res.statusCode >= 400) return reject(new Error(`notion ${pathname} → HTTP ${res.statusCode}: ${d.slice(0, 200)}`));
         try { resolve(JSON.parse(d)); } catch (e) { reject(new Error('노션 응답을 읽지 못했습니다: ' + d.slice(0, 200))); }
       });

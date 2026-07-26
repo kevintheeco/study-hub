@@ -29,11 +29,12 @@ function slack(method, params) {
       host: 'slack.com', path: `/api/${method}?${qs}`,
       headers: { Authorization: 'Bearer ' + CONFIG.bot_token },
     }, res => {
-      let d = '';
-      res.on('data', c => d += c);
+      // 한글이 조각 경계에 걸려 깨지지 않도록 Buffer 로 모아 한 번에 푼다
+      const chunks = [];
+      res.on('data', c => chunks.push(c));
       res.on('end', () => {
         try {
-          const j = JSON.parse(d);
+          const j = JSON.parse(Buffer.concat(chunks).toString('utf8'));
           if (!j.ok) return reject(new Error(`슬랙 ${method}: ${j.error}`));
           resolve(j);
         } catch (e) { reject(e); }

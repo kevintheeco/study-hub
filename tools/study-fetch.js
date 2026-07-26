@@ -33,8 +33,23 @@ const JUNK_PARAMS = [
   'igshid', 'usp',
 ];
 
+/** l.instagram.com/?u=... , l.facebook.com/l.php?u=... 같은 중계 주소에서 진짜 목적지를 꺼낸다. */
+function unwrapSocial(u) {
+  try {
+    const url = new URL(String(u).replace(/&amp;/g, '&'));
+    if (!/^(l\.instagram\.com|l\.facebook\.com|lm\.facebook\.com|out\.reddit\.com|href\.li)$/.test(url.hostname)) return null;
+    const inner = url.searchParams.get('u') || url.searchParams.get('url');
+    if (!inner) return null;
+    let dest = decodeURIComponent(inner);
+    if (!/^https?:/.test(dest)) return null;
+    return dest;
+  } catch (e) { return null; }
+}
+
 function cleanUrl(u) {
   try {
+    const social = unwrapSocial(u);
+    if (social) u = social;
     // 노션은 로그인 확인 주소로 한 번 튕긴다 → 진짜 목적지(returnUrl)를 되찾는다
     const sess = String(u).match(/sessionSync\?returnUrl=([^&]+)/);
     if (sess) u = decodeURIComponent(sess[1]);
@@ -52,6 +67,9 @@ function resolveUrl(u, depth = 0) {
     if (depth > 6) return resolve(u);
     const sess = String(u).match(/sessionSync\?returnUrl=([^&]+)/);
     if (sess) return resolve(decodeURIComponent(sess[1]));   // 노션 로그인 확인 주소는 더 따라가지 않는다
+    // 인스타·페북 중계 주소는 로그인 화면으로 튕기지만, 주소 안(u=)에 진짜 목적지가 들어 있다
+    const wrapped = unwrapSocial(u);
+    if (wrapped) return resolve(resolveUrl(wrapped, depth + 1));
     let target;
     try { target = new URL(u); } catch (e) { return resolve(u); }
     const lib = target.protocol === 'http:' ? http : https;
@@ -74,7 +92,8 @@ function resolveUrl(u, depth = 0) {
   });
 }
 
-function get(u, depth = 0) {
+/** 본문을 받아오되, 실제로 도착한 주소(finalUrl)도 같이 알려준다. */
+function getFull(u, depth = 0) {
   return new Promise((resolve, reject) => {
     if (depth > 6) return reject(new Error('리다이렉트가 너무 많습니다'));
     let target;
@@ -89,17 +108,19 @@ function get(u, depth = 0) {
         const next = res.headers.location.startsWith('http')
           ? res.headers.location : new URL(res.headers.location, u).toString();
         res.resume();
-        return resolve(get(next, depth + 1));
+        return resolve(getFull(unwrapSocial(next) || next, depth + 1));
       }
       if (res.statusCode >= 400) { res.resume(); return reject(new Error(`HTTP ${res.statusCode}`)); }
       const chunks = [];
       res.on('data', c => chunks.push(c));
-      res.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+      res.on('end', () => resolve({ body: Buffer.concat(chunks).toString('utf8'), finalUrl: u }));
     });
     req.on('error', reject);
     req.setTimeout(30000, () => { req.destroy(new Error('시간 초과')); });
   });
 }
+
+const get = (u, depth) => getFull(u, depth).then(r => r.body);
 
 /* ---------------- 종류 판별 ---------------- */
 
@@ -267,10 +288,17 @@ async function fetchOne(rawUrl) {
         note: '로그인 필요 — 직접 열어보셔야 합니다',
       };
     }
-    const html = await get(url);
-    const r = htmlToMarkdown(html);
+    const res = await getFull(url);
+    // 중계 주소는 여기까지 와서야 진짜 도착지가 드러난다 → 도착지 기준으로 한 번 더 판별
+    const finalUrl = cleanUrl(res.finalUrl);
+    const finalKind = classify(finalUrl);
+    if (finalKind !== 'web' && finalUrl !== url) {
+      const again = await fetchOne(finalUrl);
+      return { ...again, originalUrl: rawUrl };
+    }
+    const r = htmlToMarkdown(res.body);
     if (r.markdown.length < 200) r.note = '본문이 거의 안 잡혔습니다(자바스크립트로 그리는 페이지일 수 있음)';
-    return { ...base, ...r };
+    return { ...base, sourceUrl: finalUrl, ...r };
   } catch (e) {
     return { ...base, title: '(가져오기 실패)', markdown: '', codeBlocks: [], note: '자동 추출 실패: ' + e.message };
   }

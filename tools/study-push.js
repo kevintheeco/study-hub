@@ -26,7 +26,7 @@ const KINDS = ['notion', 'youtube', 'gdoc', 'github', 'web', 'drive', 'locked'];
 function validate(c, file) {
   const bad = [];
   const warn = [];
-  if (!c.id || !/^\d{4}-\d{2}-\d{2}_[a-z0-9-]+$/.test(c.id)) bad.push('id 형식이 날짜_영문슬러그가 아님');
+  if (!c.id || !/^\d{4}-\d{2}-\d{2}_[a-z0-9_-]+$/.test(c.id)) bad.push('id 형식이 날짜_영문슬러그가 아님');
   if (!c.date || !/^\d{4}-\d{2}-\d{2}$/.test(c.date)) bad.push('date 없음');
   if (!c.title) bad.push('title 없음');
   if (!VERDICTS.includes(c.verdict)) bad.push('verdict 가 adopt/learn/have/skip 이 아님');
@@ -51,7 +51,9 @@ function validate(c, file) {
 
   // 본문 안 코드 울타리 수와 codeBlocks 개수 대조 — 누락 감지
   if (c.body && Array.isArray(c.codeBlocks)) {
-    const fences = (c.body.match(/^```/gm) || []).length / 2;
+    // 프롬프트 안에 예시 코드가 또 들어 있는 경우가 있어, 코드 안쪽 울타리는 빼고 센다
+    const nested = c.codeBlocks.reduce((s, b) => s + ((b.code || '').match(/^```/gm) || []).length, 0);
+    const fences = Math.max(0, (c.body.match(/^```/gm) || []).length - nested) / 2;
     if (fences > c.codeBlocks.length)
       warn.push(`본문엔 코드가 ${Math.floor(fences)}개인데 codeBlocks 는 ${c.codeBlocks.length}개 — 빠진 게 없는지 확인`);
   }

@@ -447,7 +447,7 @@ function cardHtml(c){
         '<button class="act js-st '+(st==='learned'?'on-learned':'')+'" data-s="learned">학습완료 <span class="ic">✓</span></button>'+
         '<button class="act js-st '+(st==='adopted'?'on-adopted':'')+'" data-s="adopted">도입완료 <span class="ic">★</span></button>'+
         '<button class="act js-st '+(st==='dropped'?'on-dropped':'')+'" data-s="dropped">폐기 <span class="ic">×</span></button>'+
-        (st!=='todo'?'<button class="act undo js-st" data-s="todo">되돌리기</button>':'')+
+        '<button class="act undo js-st" data-s="todo"'+(st==='todo'?' hidden':'')+'>되돌리기</button>'+
         '<span class="saved">저장됐어요</span>'+
       '</div>'+
     '</div>'+
@@ -560,6 +560,7 @@ function setStatus(id,s,wrap){
   wrap.querySelector('.b-status').classList.toggle('todo',s==='todo');
   wrap.querySelectorAll('.js-st').forEach(function(b){
     b.className='act js-st'+(b.dataset.s==='todo'?' undo':'')+(b.dataset.s===s?' on-'+s:'');
+    if(b.dataset.s==='todo')b.hidden=(s==='todo');
   });
   var sv=wrap.querySelector('.saved');if(sv){sv.classList.add('show');setTimeout(function(){sv.classList.remove('show');},1600);}
   stats();
