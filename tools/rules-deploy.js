@@ -20,12 +20,14 @@ const BACKUP_DIR = path.join(__dirname, '..', 'local');
 
 const ANCHOR = '    // 워크스페이스 컬렉션(ws_*)';
 const BLOCK = `    // 학습 허브(study-hub): 대표님이 슬랙에 모은 학습 자료 카드. 2026-07-26 추가.
-    // 화면은 비번으로 가리고, 여기서는 로그인(익명 포함) 읽기만 연다.
-    // 카드를 만들고 고치는 건 요나단(서버 키)만 — 화면에서는 대표님이 누르는 상태 두 칸만 바뀐다.
+    // 이 프로젝트는 익명 로그인이 꺼져 있어(다른 앱과 공유하는 설정이라 켜지 않음)
+    // meus_rooms 와 같은 방식으로 로그인 없이 읽게 두고, 화면은 비밀번호로 가린다.
+    // 카드를 만들고 지우는 건 요나단(서버 키)만 — 화면에서 바뀌는 건 상태 두 칸뿐이다.
     match /study_cards/{id} {
-      allow read: if signedIn();
-      allow update: if signedIn()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'statusAt']);
+      allow read: if true;
+      allow update: if
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'statusAt'])
+        && request.resource.data.status in ['todo', 'learned', 'adopted', 'dropped'];
       allow create, delete: if false;
     }
 
@@ -73,8 +75,27 @@ async function main() {
 
   if (mode === '--backup') return;
 
-  if (current.includes('study_cards')) {
+  // 이미 들어 있는 학습 허브 규칙을 새 내용으로 바꾸려면 --replace 를 함께 준다.
+  const EXISTING = /    \/\/ 학습 허브\(study-hub\)[\s\S]*?\n    \}\n\n/;
+  const replacing = process.argv.includes('--replace');
+  if (current.includes('study_cards') && !replacing) {
     console.log('\n이미 study_cards 규칙이 들어 있습니다. 바꿀 것이 없습니다.');
+    console.log('(내용을 새로 바꾸려면 --replace 를 같이 주세요)');
+    return;
+  }
+  if (replacing) {
+    if (!EXISTING.test(current)) throw new Error('바꿀 학습 허브 규칙을 못 찾았습니다. 손대지 않고 멈춥니다.');
+    const swapped = current.replace(EXISTING, BLOCK);
+    console.log('\n=== 학습 허브 규칙만 새 내용으로 교체 (다른 규칙은 그대로) ===');
+    console.log(BLOCK);
+    console.log(`줄 수: ${current.split('\n').length} → ${swapped.split('\n').length}`);
+    if (mode !== '--apply') { console.log('\n(미리보기만 했습니다. 실제로 게시하려면 --apply --replace)'); return; }
+    const made = await req('POST', `/v1/projects/${PROJECT}/rulesets`,
+      { source: { files: [{ name: file.name, content: swapped }] } }, token);
+    console.log('\n새 규칙 만듦: ' + made.name);
+    await req('PATCH', `/v1/projects/${PROJECT}/releases/cloud.firestore`,
+      { release: { name: `projects/${PROJECT}/releases/cloud.firestore`, rulesetName: made.name } }, token);
+    console.log('게시 완료 ✅');
     return;
   }
   if (!current.includes(ANCHOR)) throw new Error('끼워 넣을 자리를 못 찾았습니다 — 규칙 구조가 바뀐 것 같습니다. 손대지 않고 멈춥니다.');
